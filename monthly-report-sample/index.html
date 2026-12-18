@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>月次スタジオレポート見本（ダミーデータ版）</title>
+<style>
+  body { font-family: sans-serif; margin: 16px; color: #222; background: #fafafa; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 22px 0 8px; border-left: 5px solid #2e7d6b; padding-left: 8px; }
+  .note { color: #666; font-size: 13px; }
+  .warn-banner { background: #fff3cd; border: 1px solid #e0c36a; border-radius: 8px; padding: 8px 12px; font-size: 13px; margin: 10px 0; }
+  .tabs { display: flex; gap: 8px; margin: 14px 0 6px; flex-wrap: wrap; }
+  .tabs button { padding: 6px 16px; border-radius: 16px; border: 1px solid #2e7d6b; background: #fff; cursor: pointer; font-size: 14px; }
+  .tabs button.active { background: #2e7d6b; color: #fff; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 10px 0; }
+  .card { background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 10px 12px; }
+  .card .label { font-size: 12px; color: #666; }
+  .card .value { font-size: 22px; font-weight: bold; margin-top: 2px; }
+  .card .sub { font-size: 12px; color: #888; }
+  table { border-collapse: collapse; background: #fff; width: 100%; font-size: 13px; margin-bottom: 6px; }
+  th, td { border: 1px solid #ddd; padding: 5px 8px; text-align: right; }
+  th { background: #eef5f2; }
+  td.l, th.l { text-align: left; }
+  tr.total td { font-weight: bold; background: #f5f5f5; }
+  textarea { width: 100%; box-sizing: border-box; font-size: 12px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+  input[type="number"] { width: 110px; padding: 4px 6px; font-size: 14px; }
+  button.action { padding: 6px 14px; border-radius: 6px; border: 1px solid #2e7d6b; background: #2e7d6b; color: #fff; cursor: pointer; }
+  button.sub { background: #fff; color: #2e7d6b; }
+  ul.warn { margin: 6px 0; padding-left: 20px; font-size: 13px; }
+  ul.warn li { color: #a33; }
+  .ok { color: #2e7d6b; font-size: 13px; }
+  @media print { .noprint { display: none; } body { background: #fff; } }
+</style>
+</head>
+<body>
+<h1>月次スタジオレポート見本（ダミーデータ版）</h1>
+<p class="note">レッスン台帳データを貼り付けると、月次レポート（サマリー／区分別／種別別／クラス別／担当者別）を自動で集計する見本です。</p>
+<div class="warn-banner">⚠️ これは見本です。最初に入っているデータは<b>すべて架空</b>です。このページは外部と通信しません。集計はこのパソコン・スマホの中だけで行われます。</div>
+
+<div class="noprint">
+  <h2>データの入れ方</h2>
+  <p class="note">列の並び：日付,曜日,開始,分,クラス名,担当者,区分,種別,男性,女性,初参加,フィー,代行,休講（区分が空欄なら曜日と開始時刻から自動判定します。代行・休講は「1」の行だけ印を付けます）</p>
+  <textarea id="paste" rows="5" placeholder="ここにExcelやCSVからコピーしたデータを貼り付け"></textarea>
+  <div class="row">
+    <button class="action" id="btnPaste">貼り付けたデータで集計する</button>
+    <label>CSVファイル：<input type="file" id="file" accept=".csv,.txt"></label>
+    <button class="action sub" id="btnReset">ダミーデータに戻す</button>
+    <button class="action sub" onclick="window.print()">印刷する</button>
+  </div>
+</div>
+
+<div class="tabs" id="tabs"></div>
+<div class="row">
+  <label>来館者数（その月・店舗からもらう数字）：<input type="number" id="visitors" min="0" step="1"></label>
+  <span class="note">参加率は「スタジオ参加数 ÷ 来館者数」で計算します</span>
+</div>
+<div class="row">
+  <span class="note">前年同月（比べるための数字）：</span>
+  <label>参加数 <input type="number" id="pyPart" min="0" step="1"></label>
+  <label>来館者数 <input type="number" id="pyVisitors" min="0" step="1"></label>
+  <label>平均参加数 <input type="number" id="pyAvg" min="0" step="0.01"></label>
+</div>
+
+<h2>レポートサマリー</h2>
+<div class="cards" id="summary"></div>
+
+<h2>区分別集計</h2>
+<div id="kubun"></div>
+
+<h2>種別集計</h2>
+<div id="shubetsu"></div>
+
+<h2>クラス別集計</h2>
+<div id="classes"></div>
+
+<h2>担当者別集計（査定用）</h2>
+<label><input type="checkbox" id="excludeSub" checked> 代行を除く（査定はレギュラーレッスンで判断する想定）</label>
+<div id="instructors" style="margin-top:8px"></div>
+
+<h2>注意したい行</h2>
+<div id="warnings"></div>
+
+<h2>店舗月次メモ</h2>
+<textarea id="memo" rows="4" placeholder="その月の気づきや申し送りを書く欄（この見本では保存されません）"></textarea>
+
+<script>
+const DEFAULT_CSV = "日付,曜日,開始,分,クラス名,担当者,区分,種別,男性,女性,初参加,フィー,代行,休講\n2026-11-01,日,11:00,45,ダンスフィット,田中翔,土日,ダンス,3,10,1,3590,,\n2026-11-02,月,10:00,45,モーニングヨガ,高橋美咲,平日昼,ヨガ・リラクゼーション,3,9,0,3590,,\n2026-11-02,月,11:00,45,初中級エアロ,佐藤花,平日昼,エアロ系,2,12,2,3590,,\n2026-11-02,月,19:30,45,ズンバ,田中翔,平日夜,ダンスフィットネス,1,6,0,3590,,\n2026-11-03,火,10:30,30,アクアビクス,伊藤葵,平日昼,アクア,3,7,0,2750,,\n2026-11-03,火,13:00,45,ピラティス,高橋美咲,平日昼,コンディショニング,2,10,2,3590,,\n2026-11-04,水,10:00,45,ステップ初中級,鈴木健,平日昼,エアロ系,1,6,2,3590,,\n2026-11-04,水,20:00,60,ボディサーキット,鈴木健,平日夜,コンディショニング,2,6,2,4790,,\n2026-11-05,木,11:00,45,ズンバ,佐藤花,平日昼,ダンスフィットネス,2,12,0,3590,,\n2026-11-05,木,19:00,45,ヒップホップ,田中翔,平日夜,ダンス,1,9,1,3590,,\n2026-11-06,金,10:30,45,やさしいエアロ,山田蓮,平日昼,エアロ系,3,9,0,3590,,\n2026-11-06,金,14:00,30,骨盤調整,山田蓮,平日昼,コンディショニング,3,10,0,2750,,\n2026-11-07,土,10:00,60,ズンバ,佐藤花,土日,ダンスフィットネス,5,13,1,4790,,\n2026-11-07,土,12:00,45,ヨガ,高橋美咲,土日,ヨガ・リラクゼーション,3,10,0,3590,,\n2026-11-08,日,11:00,45,ダンスフィット,田中翔,土日,ダンス,3,10,0,3590,,\n2026-11-09,月,10:00,45,モーニングヨガ,高橋美咲,平日昼,ヨガ・リラクゼーション,4,10,1,3590,,\n2026-11-09,月,11:00,45,初中級エアロ,佐藤花,平日昼,エアロ系,2,13,1,3590,,\n2026-11-09,月,19:30,45,ズンバ,田中翔,平日夜,ダンスフィットネス,3,8,0,3590,,\n2026-11-10,火,10:30,30,アクアビクス,伊藤葵,平日昼,アクア,2,8,1,2750,,\n2026-11-10,火,13:00,45,ピラティス,高橋美咲,平日昼,コンディショニング,1,7,0,3590,,\n2026-11-11,水,10:00,45,ステップ初中級,鈴木健,平日昼,エアロ系,2,7,1,3590,,\n2026-11-11,水,20:00,60,ボディサーキット,鈴木健,平日夜,コンディショニング,2,4,0,4790,,\n2026-11-12,木,11:00,45,ズンバ,山田蓮,平日昼,ダンスフィットネス,4,13,0,3590,1,\n2026-11-12,木,19:00,45,ヒップホップ,田中翔,平日夜,ダンス,1,7,2,3590,,\n2026-11-13,金,10:30,45,やさしいエアロ,山田蓮,平日昼,エアロ系,4,11,1,3590,,\n2026-11-13,金,14:00,30,骨盤調整,山田蓮,平日昼,コンディショニング,2,8,2,2750,,\n2026-11-14,土,10:00,60,ズンバ,佐藤花,土日,ダンスフィットネス,2,14,0,4790,,\n2026-11-14,土,12:00,45,ヨガ,高橋美咲,土日,ヨガ・リラクゼーション,1,9,1,3590,,\n2026-11-15,日,11:00,45,ダンスフィット,田中翔,土日,ダンス,3,8,0,3590,,\n2026-11-16,月,10:00,45,モーニングヨガ,高橋美咲,平日昼,ヨガ・リラクゼーション,2,13,1,3590,,\n2026-11-16,月,11:00,45,初中級エアロ,佐藤花,平日昼,エアロ系,2,8,1,3590,,\n2026-11-16,月,19:30,45,ズンバ,田中翔,平日夜,ダンスフィットネス,2,10,1,3590,,\n2026-11-17,火,10:30,30,アクアビクス,伊藤葵,平日昼,アクア,3,8,2,2750,,\n2026-11-17,火,13:00,45,ピラティス,高橋美咲,平日昼,コンディショニング,3,9,2,3590,,\n2026-11-18,水,10:00,45,ステップ初中級,鈴木健,平日昼,エアロ系,1,8,1,3590,,\n2026-11-18,水,20:00,60,ボディサーキット,鈴木健,平日夜,コンディショニング,2,5,0,4790,,\n2026-11-19,木,11:00,45,ズンバ,佐藤花,平日昼,ダンスフィットネス,3,13,0,3590,,\n2026-11-19,木,19:00,45,ヒップホップ,田中翔,平日夜,ダンス,3,7,0,3590,,\n2026-11-20,金,10:30,45,やさしいエアロ,山田蓮,平日昼,エアロ系,2,14,2,3590,,\n2026-11-20,金,14:00,30,骨盤調整,山田蓮,平日昼,コンディショニング,2,5,2,2750,,\n2026-11-21,土,10:00,60,ズンバ,佐藤花,土日,ダンスフィットネス,3,15,2,4790,,\n2026-11-21,土,12:00,45,ヨガ,高橋美咲,土日,ヨガ・リラクゼーション,1,14,0,3590,,\n2026-11-22,日,11:00,45,ダンスフィット,田中翔,土日,ダンス,1,12,1,3590,,\n2026-11-23,月,10:00,45,モーニングヨガ,高橋美咲,平日昼,ヨガ・リラクゼーション,0,0,0,3590,,1\n2026-11-23,月,11:00,45,初中級エアロ,佐藤花,平日昼,エアロ系,2,9,1,3590,,\n2026-11-23,月,19:30,45,ズンバ,田中翔,平日夜,ダンスフィットネス,1,6,1,3590,,\n2026-11-24,火,10:30,30,アクアビクス,伊藤葵,平日昼,アクア,2,12,2,2750,,\n2026-11-24,火,13:00,45,ピラティス,高橋美咲,平日昼,コンディショニング,1,7,1,3590,,\n2026-11-25,水,10:00,45,ステップ初中級,鈴木健,平日昼,エアロ系,2,10,2,3590,,\n2026-11-25,水,20:00,60,ボディサーキット,鈴木健,平日夜,コンディショニング,2,4,0,4790,,\n2026-11-26,木,11:00,45,ズンバ,佐藤花,平日昼,ダンスフィットネス,1,15,2,3590,,\n2026-11-26,木,19:00,45,ヒップホップ,田中翔,平日夜,ダンス,1,3,1,3590,,\n2026-11-27,金,10:30,45,やさしいエアロ,山田蓮,平日昼,エアロ系,3,7,1,3590,,\n2026-11-27,金,14:00,30,骨盤調整,山田蓮,平日昼,コンディショニング,2,11,0,2750,,\n2026-11-28,土,10:00,60,ズンバ,佐藤花,土日,ダンスフィットネス,4,11,2,4790,,\n2026-11-28,土,12:00,45,ヨガ,高橋美咲,土日,ヨガ・リラクゼーション,3,6,1,3590,,\n2026-11-29,日,11:00,45,ダンスフィット,田中翔,土日,ダンス,4,10,2,3590,,\n2026-11-30,月,10:00,45,モーニングヨガ,高橋美咲,平日昼,ヨガ・リラクゼーション,4,13,1,3590,,\n2026-11-30,月,11:00,45,初中級エアロ,佐藤花,平日昼,エアロ系,3,10,2,3590,,\n2026-11-30,月,19:30,45,ズンバ,田中翔,平日夜,ダンスフィットネス,2,11,0,3590,,\n2026-12-01,火,10:30,30,アクアビクス,伊藤葵,平日昼,アクア,2,12,0,2750,,\n2026-12-01,火,13:00,45,ピラティス,高橋美咲,平日昼,コンディショニング,3,10,1,3590,,\n2026-12-02,水,10:00,45,ステップ初中級,鈴木健,平日昼,エアロ系,1,8,1,3590,,\n2026-12-02,水,20:00,60,ボディサーキット,鈴木健,平日夜,コンディショニング,2,3,0,4790,,\n2026-12-03,木,11:00,45,ズンバ,田中翔,平日昼,ダンスフィットネス,4,10,2,3590,1,\n2026-12-03,木,19:00,45,ヒップホップ,田中翔,平日夜,ダンス,1,4,0,3590,,\n2026-12-04,金,10:30,45,やさしいエアロ,山田蓮,平日昼,エアロ系,2,8,0,3590,,\n2026-12-04,金,14:00,30,骨盤調整,山田蓮,平日昼,コンディショニング,2,6,0,2750,,\n2026-12-05,土,10:00,60,ズンバ,佐藤花,土日,ダンスフィットネス,4,17,2,4790,,\n2026-12-05,土,12:00,45,ヨガ,高橋美咲,土日,ヨガ・リラクゼーション,2,8,1,3590,,\n2026-12-06,日,11:00,45,ダンスフィット,田中翔,土日,ダンス,2,7,2,3590,,\n2026-12-07,月,10:00,45,モーニングヨガ,高橋美咲,平日昼,ヨガ・リラクゼーション,3,12,1,3590,,\n2026-12-07,月,11:00,45,初中級エアロ,佐藤花,平日昼,エアロ系,3,12,0,3590,,\n2026-12-07,月,19:30,45,ズンバ,田中翔,平日夜,ダンスフィットネス,1,6,1,3590,,\n2026-12-08,火,10:30,30,アクアビクス,伊藤葵,平日昼,アクア,3,10,0,2750,,\n2026-12-08,火,13:00,45,ピラティス,高橋美咲,平日昼,コンディショニング,2,11,0,3590,,\n2026-12-09,水,10:00,45,ステップ初中級,鈴木健,平日昼,エアロ系,2,4,1,3590,,\n2026-12-09,水,20:00,60,ボディサーキット,鈴木健,平日夜,コンディショニング,1,10,0,4790,,\n2026-12-10,木,11:00,45,ズンバ,佐藤花,平日昼,ダンスフィットネス,3,10,1,3590,,\n2026-12-10,木,19:00,45,ヒップホップ,田中翔,平日夜,ダンス,1,4,1,3590,,\n2026-12-11,金,10:30,45,やさしいエアロ,山田蓮,平日昼,エアロ系,3,10,0,3590,,\n2026-12-11,金,14:00,30,骨盤調整,山田蓮,平日昼,コンディショニング,1,9,2,2750,,\n2026-12-12,土,10:00,60,ズンバ,佐藤花,土日,ダンスフィットネス,4,11,2,4790,,\n2026-12-12,土,12:00,45,ヨガ,高橋美咲,土日,ヨガ・リラクゼーション,4,11,0,3590,,\n2026-12-13,日,11:00,45,ダンスフィット,田中翔,土日,ダンス,2,12,0,3590,,\n2026-12-14,月,10:00,45,モーニングヨガ,高橋美咲,平日昼,ヨガ・リラクゼーション,3,11,0,3590,,\n2026-12-14,月,11:00,45,初中級エアロ,佐藤花,平日昼,エアロ系,3,12,0,3590,,\n2026-12-14,月,19:30,45,ズンバ,田中翔,平日夜,ダンスフィットネス,2,6,1,3590,,\n2026-12-15,火,10:30,30,アクアビクス,伊藤葵,平日昼,アクア,1,11,1,2750,,\n2026-12-15,火,13:00,45,ピラティス,高橋美咲,平日昼,コンディショニング,2,8,2,3590,,\n2026-12-16,水,10:00,45,ステップ初中級,鈴木健,平日昼,エアロ系,2,9,0,3590,,\n2026-12-16,水,20:00,60,ボディサーキット,鈴木健,平日夜,コンディショニング,2,4,0,4790,,\n2026-12-17,木,11:00,45,ズンバ,佐藤花,平日昼,ダンスフィットネス,2,14,0,3590,,\n2026-12-17,木,19:00,45,ヒップホップ,田中翔,平日夜,ダンス,2,7,0,3590,,\n2026-12-18,金,10:30,45,やさしいエアロ,山田蓮,平日昼,エアロ系,3,11,2,3590,,\n2026-12-18,金,14:00,30,骨盤調整,山田蓮,平日昼,コンディショニング,2,6,2,2750,,\n2026-12-19,土,10:00,60,ズンバ,山田蓮,土日,ダンスフィットネス,2,13,0,4790,1,\n2026-12-19,土,12:00,45,ヨガ,高橋美咲,土日,ヨガ・リラクゼーション,4,9,0,3590,,\n2026-12-20,日,11:00,45,ダンスフィット,田中翔,土日,ダンス,3,8,2,3590,,\n2026-12-21,月,10:00,45,モーニングヨガ,高橋美咲,平日昼,ヨガ・リラクゼーション,2,10,0,3590,,\n2026-12-21,月,11:00,45,初中級エアロ,佐藤花,平日昼,エアロ系,4,9,2,3590,,\n2026-12-21,月,19:30,45,ズンバ,田中翔,平日夜,ダンスフィットネス,2,9,1,3590,,\n2026-12-22,火,10:30,30,アクアビクス,伊藤葵,平日昼,アクア,2,9,1,2750,,\n2026-12-22,火,13:00,45,ピラティス,高橋美咲,平日昼,コンディショニング,2,7,0,3590,,\n2026-12-23,水,10:00,45,ステップ初中級,鈴木健,平日昼,エアロ系,2,9,1,3590,,\n2026-12-23,水,20:00,60,ボディサーキット,鈴木健,平日夜,コンディショニング,1,6,0,4790,,\n2026-12-24,木,11:00,45,ズンバ,佐藤花,平日昼,ダンスフィットネス,2,10,2,3590,,\n2026-12-24,木,19:00,45,ヒップホップ,田中翔,平日夜,ダンス,1,3,0,3590,,\n2026-12-25,金,10:30,45,やさしいエアロ,山田蓮,平日昼,エアロ系,3,11,1,3590,,\n2026-12-25,金,14:00,30,骨盤調整,山田蓮,平日昼,コンディショニング,1,6,1,2750,,\n2026-12-26,土,10:00,60,ズンバ,佐藤花,土日,ダンスフィットネス,4,13,2,4790,,\n2026-12-26,土,12:00,45,ヨガ,高橋美咲,土日,ヨガ・リラクゼーション,3,11,2,3590,,\n2026-12-27,日,11:00,45,ダンスフィット,田中翔,土日,ダンス,1,7,2,3590,,\n2026-12-28,月,10:00,45,モーニングヨガ,高橋美咲,平日昼,ヨガ・リラクゼーション,1,12,0,3590,,\n2026-12-28,月,11:00,45,初中級エアロ,佐藤花,平日昼,エアロ系,2,8,0,3590,,\n2026-12-28,月,19:30,45,ズンバ,田中翔,平日夜,ダンスフィットネス,2,10,1,3590,,\n2026-12-29,火,10:30,30,アクアビクス,伊藤葵,平日昼,アクア,2,10,1,2750,,\n2026-12-29,火,13:00,45,ピラティス,高橋美咲,平日昼,コンディショニング,2,7,1,3590,,\n2026-12-30,水,10:00,45,ステップ初中級,鈴木健,平日昼,エアロ系,2,8,0,3590,,\n2026-12-30,水,20:00,60,ボディサーキット,鈴木健,平日夜,コンディショニング,1,4,1,4790,,\n2026-12-31,木,11:00,45,ズンバ,佐藤花,平日昼,ダンスフィットネス,3,9,0,3590,,\n2026-12-31,木,19:00,45,ヒップホップ,田中翔,平日夜,ダンス,1,8,0,3590,,\n";
+const DEFAULT_VISITORS = { "2026-11": 15200, "2026-12": 15800 };
+const DEFAULT_PREVYEAR = {
+  "2026-11": { part: 760, visitors: 14800, avg: 12.4 },
+  "2026-12": { part: 810, visitors: 15400, avg: 12.0 }
+};
+let rows = [];
+let visitors = Object.assign({}, DEFAULT_VISITORS);
+let prevYear = JSON.parse(JSON.stringify(DEFAULT_PREVYEAR));
+let currentMonth = null;
+
+function parseCSV(text) {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n").filter(l => l.trim() !== "");
+  if (!lines.length) return [];
+  const delim = lines[0].indexOf("\t") >= 0 ? "\t" : ",";
+  const split = (line) => {
+    const out = []; let cur = "", q = false;
+    for (let i = 0; i < line.length; i++) {
+      const c = line[i];
+      if (q) {
+        if (c === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; }
+        else cur += c;
+      } else if (c === '"') q = true;
+      else if (c === delim) { out.push(cur); cur = ""; }
+      else cur += c;
+    }
+    out.push(cur);
+    return out.map(s => s.trim());
+  };
+  const head = split(lines[0]);
+  const idx = {};
+  head.forEach((h, i) => { idx[h] = i; });
+  const get = (cols, name) => (idx[name] === undefined ? "" : (cols[idx[name]] || ""));
+  const num = (v) => { const n = parseFloat(String(v).replace(/[,¥円]/g, "")); return isNaN(n) ? 0 : n; };
+  const kubunOf = (dow, time) => (dow === "土" || dow === "日") ? "土日" : (time < "17:00" ? "平日昼" : "平日夜");
+  const out = [];
+  for (let i = 1; i < lines.length; i++) {
+    const c = split(lines[i]);
+    const date = get(c, "日付");
+    if (!date) continue;
+    const dow = get(c, "曜日"), time = get(c, "開始");
+    let kubun = get(c, "区分");
+    if (!kubun) kubun = kubunOf(dow, time);
+    out.push({
+      date, month: date.slice(0, 7), dow, time,
+      minutes: num(get(c, "分")), cls: get(c, "クラス名"), ir: get(c, "担当者"),
+      kubun, shubetsu: get(c, "種別"),
+      male: num(get(c, "男性")), female: num(get(c, "女性")), first: num(get(c, "初参加")),
+      fee: num(get(c, "フィー")),
+      sub: get(c, "代行") === "1" || get(c, "代行") === "○",
+      cancel: get(c, "休講") === "1" || get(c, "休講") === "○"
+    });
+  }
+  return out;
+}
+
+function fmt(n) { return n.toLocaleString("ja-JP"); }
+function yen(n) { return "¥" + fmt(Math.round(n)); }
+function r2(n) { return Math.round(n * 100) / 100; }
+
+function groupTable(el, groups, order, showRatio) {
+  const names = order.filter(n => groups[n]).concat(Object.keys(groups).filter(n => !order.includes(n)));
+  let totalL = 0, totalP = 0, totalPay = 0;
+  let html = '<table><tr><th class="l">区分・種別</th><th>本数</th><th>計</th><th>平均</th><th>客単価</th>' + (showRatio ? '<th>構成比</th>' : '') + '</tr>';
+  const all = Object.values(groups).reduce((a, g) => a + g.lessons, 0);
+  for (const n of names) {
+    const g = groups[n];
+    const p = g.male + g.female;
+    totalL += g.lessons; totalP += p; totalPay += g.pay;
+    html += `<tr><td class="l">${n}</td><td>${g.lessons}</td><td>${p}</td><td>${r2(p / g.lessons)}</td><td>${p ? Math.round(g.pay / p) + "円" : "—"}</td>` +
+      (showRatio ? `<td>${all ? Math.round(g.lessons / all * 1000) / 10 : 0}%</td>` : '') + '</tr>';
+  }
+  html += `<tr class="total"><td class="l">合計</td><td>${totalL}</td><td>${totalP}</td><td>${totalL ? r2(totalP / totalL) : 0}</td><td>${totalP ? Math.round(totalPay / totalP) + "円" : "—"}</td>` +
+    (showRatio ? '<td>100.0%</td>' : '') + '</tr></table>';
+  el.innerHTML = html;
+}
+
+function render() {
+  const months = [...new Set(rows.map(r => r.month))].sort();
+  if (!months.includes(currentMonth)) currentMonth = months[months.length - 1];
+  const tabs = document.getElementById("tabs");
+  tabs.innerHTML = "";
+  months.forEach(m => {
+    const b = document.createElement("button");
+    b.textContent = m.replace("-", "年") + "月";
+    if (m === currentMonth) b.className = "active";
+    b.onclick = () => { currentMonth = m; render(); };
+    tabs.appendChild(b);
+  });
+  const vInput = document.getElementById("visitors");
+  vInput.value = visitors[currentMonth] || "";
+  vInput.onchange = () => { visitors[currentMonth] = parseFloat(vInput.value) || 0; render(); };
+  const py = prevYear[currentMonth] || { part: 0, visitors: 0, avg: 0 };
+  const pyPartEl = document.getElementById("pyPart");
+  const pyVisEl = document.getElementById("pyVisitors");
+  const pyAvgEl = document.getElementById("pyAvg");
+  pyPartEl.value = py.part || ""; pyVisEl.value = py.visitors || ""; pyAvgEl.value = py.avg || "";
+  const savePy = () => {
+    prevYear[currentMonth] = {
+      part: parseFloat(pyPartEl.value) || 0,
+      visitors: parseFloat(pyVisEl.value) || 0,
+      avg: parseFloat(pyAvgEl.value) || 0
+    };
+    render();
+  };
+  pyPartEl.onchange = savePy; pyVisEl.onchange = savePy; pyAvgEl.onchange = savePy;
+
+  const mrows = rows.filter(r => r.month === currentMonth);
+  const impl = mrows.filter(r => !r.cancel);
+  const lessons = impl.length;
+  const part = impl.reduce((a, r) => a + r.male + r.female, 0);
+  const feeTotal = impl.reduce((a, r) => a + r.fee, 0);
+  const subs = impl.filter(r => r.sub).length;
+  const vis = visitors[currentMonth] || 0;
+  const avg = lessons ? part / lessons : 0;
+  const rate = vis ? part / vis : 0;
+  const prevMonth = months[months.indexOf(currentMonth) - 1];
+  let prevPart = null, prevAvg = null, prevRate = null;
+  if (prevMonth) {
+    const pimpl = rows.filter(r => r.month === prevMonth && !r.cancel);
+    prevPart = pimpl.reduce((a, r) => a + r.male + r.female, 0);
+    prevAvg = pimpl.length ? prevPart / pimpl.length : 0;
+    const pvis = visitors[prevMonth] || 0;
+    prevRate = pvis ? prevPart / pvis : 0;
+  }
+  const pyRate = (py.part && py.visitors) ? py.part / py.visitors : 0;
+  const ratio = (a, b) => (a && b) ? "×" + (a / b).toFixed(2) : "—";
+  const cards = [
+    ["レッスン数（実施）", lessons + " 本", "休講 " + mrows.filter(r => r.cancel).length + " 本を除く"],
+    ["スタジオ参加数", fmt(part) + " 人", "初参加 " + fmt(impl.reduce((a, r) => a + r.first, 0)) + " 人"],
+    ["参加数 前年同月比", ratio(part, py.part), "前年同月 " + (py.part ? fmt(py.part) + " 人" : "未入力")],
+    ["参加数 前月比", ratio(part, prevPart), prevMonth ? prevMonth.replace("-", "年") + "月との比較" : "前月データなし"],
+    ["参加率", vis ? (Math.round(rate * 1000) / 10) + " %" : "—", "来館者数 " + (vis ? fmt(vis) + " 人" : "未入力")],
+    ["参加率 前年同月比", ratio(rate, pyRate), "前年同月の参加率との比較"],
+    ["参加率 前月比", ratio(rate, prevRate), prevMonth ? prevMonth.replace("-", "年") + "月との比較" : "前月データなし"],
+    ["平均参加数", lessons ? r2(avg) + " 人" : "—", "1レッスンあたり"],
+    ["平均参加数 前年同月比", ratio(avg, py.avg), "前年同月 " + (py.avg ? py.avg + " 人" : "未入力")],
+    ["平均参加数 前月比", ratio(avg, prevAvg), prevMonth ? prevMonth.replace("-", "年") + "月との比較" : "前月データなし"],
+    ["代行数・代行率", subs + " 本・" + (lessons ? Math.round(subs / lessons * 1000) / 10 : 0) + " %", ""],
+    ["フィー合計", yen(feeTotal), "交通費は含まない想定"],
+    ["客単価", part ? yen(feeTotal / part) : "—", "フィー合計 ÷ 参加数"]
+  ];
+  document.getElementById("summary").innerHTML = cards.map(c =>
+    `<div class="card"><div class="label">${c[0]}</div><div class="value">${c[1]}</div><div class="sub">${c[2]}</div></div>`).join("");
+
+  const kg = {}, sg = {};
+  impl.forEach(r => {
+    (kg[r.kubun] = kg[r.kubun] || { lessons: 0, male: 0, female: 0, pay: 0 });
+    kg[r.kubun].lessons++; kg[r.kubun].male += r.male; kg[r.kubun].female += r.female; kg[r.kubun].pay += r.fee;
+    (sg[r.shubetsu] = sg[r.shubetsu] || { lessons: 0, male: 0, female: 0, pay: 0 });
+    sg[r.shubetsu].lessons++; sg[r.shubetsu].male += r.male; sg[r.shubetsu].female += r.female; sg[r.shubetsu].pay += r.fee;
+  });
+  groupTable(document.getElementById("kubun"), kg, ["平日昼", "平日夜", "土日"], false);
+  groupTable(document.getElementById("shubetsu"), sg, [], true);
+
+  const cg = {};
+  impl.forEach(r => {
+    const k = [r.dow, r.time, r.cls, r.ir, r.kubun, r.shubetsu].join("|");
+    (cg[k] = cg[k] || { dow: r.dow, time: r.time, cls: r.cls, ir: r.ir, kubun: r.kubun, shubetsu: r.shubetsu, n: 0, male: 0, female: 0, fee: 0 });
+    cg[k].n++; cg[k].male += r.male; cg[k].female += r.female; cg[k].fee += r.fee;
+  });
+  const dowOrder = { "月": 0, "火": 1, "水": 2, "木": 3, "金": 4, "土": 5, "日": 6 };
+  const classRows = Object.values(cg).sort((a, b) => (dowOrder[a.dow] - dowOrder[b.dow]) || a.time.localeCompare(b.time));
+  let html = '<table><tr><th class="l">曜日</th><th class="l">開始</th><th class="l">クラス名</th><th class="l">担当者</th><th class="l">区分</th><th class="l">種別</th><th>回数</th><th>男性</th><th>女性</th><th>参加計</th><th>平均</th><th>フィー単価</th></tr>';
+  classRows.forEach(g => {
+    const t = g.male + g.female;
+    html += `<tr><td class="l">${g.dow}</td><td class="l">${g.time}</td><td class="l">${g.cls}</td><td class="l">${g.ir}</td><td class="l">${g.kubun}</td><td class="l">${g.shubetsu}</td><td>${g.n}</td><td>${g.male}</td><td>${g.female}</td><td>${t}</td><td>${r2(t / g.n)}</td><td>${yen(g.fee / g.n)}</td></tr>`;
+  });
+  html += "</table>";
+  document.getElementById("classes").innerHTML = html;
+
+  const excl = document.getElementById("excludeSub").checked;
+  const ig = {};
+  impl.filter(r => !(excl && r.sub)).forEach(r => {
+    (ig[r.ir] = ig[r.ir] || { n: 0, male: 0, female: 0, fee: 0 });
+    ig[r.ir].n++; ig[r.ir].male += r.male; ig[r.ir].female += r.female; ig[r.ir].fee += r.fee;
+  });
+  let ih = '<table><tr><th class="l">担当者</th><th>回数</th><th>参加計</th><th>平均参加数</th><th>フィー合計</th><th>客単価</th></tr>';
+  Object.keys(ig).sort().forEach(name => {
+    const g = ig[name], t = g.male + g.female;
+    ih += `<tr><td class="l">${name}</td><td>${g.n}</td><td>${t}</td><td>${r2(t / g.n)}</td><td>${yen(g.fee)}</td><td>${t ? yen(g.fee / t) : "—"}</td></tr>`;
+  });
+  ih += "</table>";
+  document.getElementById("instructors").innerHTML = ih;
+
+  const warns = [];
+  const seen = {};
+  mrows.forEach(r => {
+    const label = `${r.date} ${r.time} ${r.cls}（${r.ir}）`;
+    const key = r.date + "|" + r.time + "|" + r.ir;
+    if (seen[key]) warns.push(label + "：同じ日時・担当者の行が重複している可能性");
+    seen[key] = 1;
+    if (!r.cancel && r.male + r.female === 0) warns.push(label + "：実施なのに参加者0");
+    if (!r.cancel && r.fee === 0) warns.push(label + "：フィーが未入力");
+    if (r.cancel && r.male + r.female > 0) warns.push(label + "：休講なのに参加人数が入っている");
+  });
+  document.getElementById("warnings").innerHTML = warns.length
+    ? '<ul class="warn">' + warns.map(w => `<li>${w}</li>`).join("") + "</ul>"
+    : '<p class="ok">いまのデータでは注意行はありません。</p>';
+}
+
+document.getElementById("btnPaste").onclick = () => {
+  const t = document.getElementById("paste").value;
+  if (!t.trim()) return;
+  const parsed = parseCSV(t);
+  if (parsed.length) { rows = parsed; currentMonth = null; render(); }
+};
+document.getElementById("file").onchange = (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const parsed = parseCSV(String(reader.result));
+    if (parsed.length) { rows = parsed; currentMonth = null; render(); }
+  };
+  reader.readAsText(f, "UTF-8");
+};
+document.getElementById("btnReset").onclick = () => {
+  rows = parseCSV(DEFAULT_CSV);
+  visitors = Object.assign({}, DEFAULT_VISITORS);
+  prevYear = JSON.parse(JSON.stringify(DEFAULT_PREVYEAR));
+  currentMonth = null;
+  render();
+};
+document.getElementById("excludeSub").onchange = render;
+
+rows = parseCSV(DEFAULT_CSV);
+render();
+</script>
+</body>
+</html>
